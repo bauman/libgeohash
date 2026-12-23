@@ -21,7 +21,7 @@ jobs:
     name: Tag matches pyproject version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Compare tag to pyproject.toml
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -85,12 +85,12 @@ jobs:
             archs_windows: ARM64
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           lfs: true
 
       - name: Build wheels
-        uses: pypa/cibuildwheel@v3.2.1
+        uses: pypa/cibuildwheel@v4.4.0
         env:
           # Each var is only meaningful on its own platform; the blanks on the
           # other platform's runners are simply never read.
@@ -103,7 +103,7 @@ jobs:
           CIBW_SKIP: ${{ matrix.skip }}
           CIBW_REPAIR_WHEEL_COMMAND_MACOS: ${{ matrix.repair_macos }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.name }}
           path: ./wheelhouse/*.whl
@@ -113,7 +113,7 @@ jobs:
     needs: check_version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           lfs: true
 
@@ -126,7 +126,7 @@ jobs:
           /tmp/sdistcheck/bin/pip install --no-binary :all: dist/*.tar.gz
           /tmp/sdistcheck/bin/python -c "import pylibgeohash; print(pylibgeohash.geohash_encode(44.9778, -93.2650, 9))"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-sdist
           path: ./dist/*.tar.gz
@@ -144,7 +144,7 @@ jobs:
       # OIDC token for PyPI. No API token is stored in this repo.
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: dist-*
           path: dist
