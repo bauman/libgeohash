@@ -1,0 +1,156 @@
+name: Release to PyPI
+
+# Publishing is driven by version tags:
+#
+#   git tag v0.2.4 && git push origin v0.2.4
+#
+# The tag must match the version in pyproject.toml (enforced by check_version).
+# workflow_dispatch builds everything without publishing, unless it is
+# dispatched against a v* tag ref -- useful as a dry run before tagging.
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check_version:
+    name: Tag matches pyproject version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare tag to pyproject.toml
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          proj="$(python3 -c 'import tomllib,pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
+          echo "tag=$tag pyproject=$proj"
+          if [ "$tag" != "$proj" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match pyproject.toml version $proj"
+            exit 1
+          fi
+
+  build_wheels:
+    name: Wheels ${{ matrix.name }}
+    needs: check_version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: manylinux-x86_64
+            os: ubuntu-latest
+            archs_linux: x86_64
+            build: "*-manylinux*"
+            skip: "*-musllinux*"
+          - name: manylinux-aarch64
+            os: ubuntu-24.04-arm
+            archs_linux: aarch64
+            build: "*-manylinux*"
+            skip: "*-musllinux*"
+          - name: musllinux-x86_64
+            os: ubuntu-latest
+            archs_linux: x86_64
+            build: "*-musllinux*"
+            skip: "*-manylinux*"
+          - name: musllinux-aarch64
+            os: ubuntu-24.04-arm
+            archs_linux: aarch64
+            build: "*-musllinux*"
+            skip: "*-manylinux*"
+          - name: macos-x86_64
+            os: macos-15-intel
+            archs_macos: x86_64
+            # Homebrew lives under /usr/local on Intel macOS.
+            repair_macos: >
+              DYLD_LIBRARY_PATH=/usr/local/lib delocate-listdeps {wheel} &&
+              DYLD_LIBRARY_PATH=/usr/local/lib delocate-wheel --require-archs {delocate_archs} -w {dest_dir} {wheel}
+          - name: macos-arm64
+            os: macos-latest
+            archs_macos: arm64
+            # ...and under /opt/homebrew on Apple silicon.
+            repair_macos: >
+              DYLD_LIBRARY_PATH=/opt/homebrew/lib delocate-listdeps {wheel} &&
+              DYLD_LIBRARY_PATH=/opt/homebrew/lib delocate-wheel --require-archs {delocate_archs} -w {dest_dir} {wheel}
+          # Windows needs no before-all and no msvc-dev-cmd: cibuildwheel drives
+          # setuptools, which finds MSVC itself via vswhere.
+          - name: windows-amd64
+            os: windows-latest
+            archs_windows: AMD64
+          - name: windows-arm64
+            os: windows-11-vs2026-arm
+            archs_windows: ARM64
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          lfs: true
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v3.2.1
+        env:
+          # Each var is only meaningful on its own platform; the blanks on the
+          # other platform's runners are simply never read.
+          CIBW_ARCHS_LINUX: ${{ matrix.archs_linux }}
+          CIBW_ARCHS_MACOS: ${{ matrix.archs_macos }}
+          CIBW_ARCHS_WINDOWS: ${{ matrix.archs_windows }}
+          # Empty resolves to "*" (cibuildwheel options.py: `... or "*"`), so the
+          # macOS and Windows targets build every supported interpreter.
+          CIBW_BUILD: ${{ matrix.build }}
+          CIBW_SKIP: ${{ matrix.skip }}
+          CIBW_REPAIR_WHEEL_COMMAND_MACOS: ${{ matrix.repair_macos }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.name }}
+          path: ./wheelhouse/*.whl
+
+  build_sdist:
+    name: Source distribution
+    needs: check_version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          lfs: true
+
+      - name: Build sdist
+        run: pipx run build --sdist
+
+      - name: Verify the sdist builds and imports
+        run: |
+          python3 -m venv /tmp/sdistcheck
+          /tmp/sdistcheck/bin/pip install --no-binary :all: dist/*.tar.gz
+          /tmp/sdistcheck/bin/python -c "import pylibgeohash; print(pylibgeohash.geohash_encode(44.9778, -93.2650, 9))"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-sdist
+          path: ./dist/*.tar.gz
+
+  publish:
+    name: Publish to PyPI
+    needs: [ build_wheels, build_sdist ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pylibgeohash
+    permissions:
+      # Required for Trusted Publishing: lets the job mint a short-lived
+      # OIDC token for PyPI. No API token is stored in this repo.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: List what will be uploaded
+        run: ls -l dist
+
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -1,6 +1,6 @@
 [project]
 name = "pylibgeohash"
-version = "0.2.3"
+version = "0.2.4"
 description = "Thin wrapper around the geohash codebase"
 requires-python = ">=3.9"
 dependencies = []

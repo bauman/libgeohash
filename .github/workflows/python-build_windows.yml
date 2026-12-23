@@ -1,0 +1,42 @@
+name: Build Wheels for Windows
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+# Both Windows arches live in one file (unlike the per-target Linux/macOS
+# workflows) because they differ only by runner and CIBW_ARCHS_WINDOWS.
+#
+# No msvc-dev-cmd step is needed here: cibuildwheel drives setuptools, which
+# locates MSVC itself via vswhere. The runner label windows-11-vs2026-arm is
+# the same one used by bauman/clips-rules-rebuild's windowsbuild.yml.
+
+jobs:
+  build_wheels:
+    name: Build wheels on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            archs: AMD64
+          - os: windows-11-vs2026-arm
+            archs: ARM64
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          lfs: true
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v3.2.1
+        env:
+          CIBW_ARCHS_WINDOWS: ${{ matrix.archs }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cibw-wheels-${{ matrix.os }}-${{ strategy.job-index }}
+          path: ./wheelhouse/*.whl

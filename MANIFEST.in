@@ -1,0 +1,7 @@
+# geohash.h is pulled in via include_dirs, not as an Extension source, so
+# setuptools will not ship it in the sdist unless it is listed here.
+include geohash.h
+include README.markdown
+include geohash_test.c
+include test_pygeohash_module.py
+include CMakeLists.txt
