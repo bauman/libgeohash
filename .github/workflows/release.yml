@@ -153,4 +153,7 @@ jobs:
       - name: List what will be uploaded
         run: ls -l dist
 
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      # Pinned to an exact version, not the mutable release/v1 branch: this
+      # repo restricts actions to an allowlist (Settings > Actions > Allow
+      # specified actions), so the ref here must match the allowed pattern.
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
